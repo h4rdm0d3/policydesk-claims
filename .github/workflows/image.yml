@@ -1,0 +1,117 @@
+# On every push and pull request: test the service (with a Postgres that
+# has pgvector), check the chart renders, and build the image for the
+# lab's machines (x86-64). Nothing is pushed from your copy: you deploy
+# your code in the lab (deploy --from ., rank-dbg lab deploy, or your AI
+# agent), which builds it there and saves the image and chart to your
+# private space on rankeddebugging.
+#
+# Only in the platform's own starter (h4rdm0d3/policydesk-claims), a push
+# to main also publishes the starter image, the fake model gateway's image
+# and the starter chart that every lab begins with.
+name: image
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  # The Helm the lab runs (the lab base pins it).
+  HELM_VERSION: v4.3.3
+  # The repository whose pushes to main publish the starter.
+  STARTER_REPOSITORY: h4rdm0d3/policydesk-claims
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:1.0.0-pg19-trixie
+        env:
+          POSTGRES_PASSWORD: ci
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 2s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: localhost
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: ci
+      PGDATABASE: postgres
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: Test
+        run: |
+          go vet ./... && go vet -tags integration ./...
+          go test -race ./...
+          go test -tags integration -count=1 ./internal/store/postgres
+      - uses: azure/setup-helm@v4
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Check the chart
+        run: |
+          helm lint chart -f platform.example.yaml
+          helm template solution chart -f platform.example.yaml >/dev/null
+      - uses: docker/setup-buildx-action@v3
+      - name: Build the images
+        if: github.repository != env.STARTER_REPOSITORY || github.event_name == 'pull_request'
+        # Lab machines are x86-64. A check only: nothing is pushed.
+        run: |
+          docker buildx build --platform linux/amd64 .
+          docker buildx build --platform linux/amd64 --build-arg CMD=fakegateway .
+
+      # The platform's starter only, from here on.
+      - if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish the starter image and the fake gateway's
+        if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
+        id: image
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          # push NAME CMD: build cmd/CMD as ghcr.io/<owner>/NAME:<commit>,
+          # and write NAME's image@digest to the step's outputs.
+          push() {
+            image="ghcr.io/$owner/$1:${GITHUB_SHA::12}"
+            docker buildx build --platform linux/amd64 -t "$image" --build-arg "CMD=$2" \
+              --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
+              --label "dev.rankeddebugging.language=go" \
+              --metadata-file "$RUNNER_TEMP/$1.json" --push .
+            digest=$(jq -r '."containerimage.digest"' "$RUNNER_TEMP/$1.json")
+            echo "$1=$image@$digest" >>"$GITHUB_OUTPUT"
+            echo "### Pushed \`$image@$digest\`" >> "$GITHUB_STEP_SUMMARY"
+          }
+          push policydesk-claims claims
+          push policydesk-fakegateway fakegateway
+      - name: Publish the starter chart
+        if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
+        env:
+          IMAGE: ${{ steps.image.outputs.policydesk-claims }}
+          GH_ACTOR: ${{ github.actor }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          owner=${GITHUB_REPOSITORY_OWNER,,}
+          yq -i '.images.claims = strenv(IMAGE)' chart/values.yaml
+          version="$(yq '.version' chart/Chart.yaml)-g${GITHUB_SHA::12}"
+          helm package chart --version "$version" --destination "$RUNNER_TEMP"
+          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
+          if ! out=$(helm push "$RUNNER_TEMP/policydesk-claims-$version.tgz" "oci://ghcr.io/$owner/charts" 2>&1); then
+            echo "$out"
+            exit 1
+          fi
+          echo "$out"
+          digest=$(echo "$out" | sed -n 's/^Digest: *//p')
+          [ -n "$digest" ] || { echo "helm push printed no digest"; exit 1; }
+          echo "### Published \`oci://ghcr.io/$owner/charts/policydesk-claims@$digest\` ($version)" >> "$GITHUB_STEP_SUMMARY"
