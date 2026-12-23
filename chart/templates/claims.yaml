@@ -1,0 +1,102 @@
+{{- /*
+Three Deployments of one image (api, ingest, decide), and the Service the
+course's traffic calls: app, port 8080 (the entry point). The namespace runs
+under Pod Security "restricted", hence the securityContext.
+*/ -}}
+{{- $platform := required "platform.* comes from the lab: install with its platform values (helm -f \"$PLATFORM_VALUES\")" .Values.platform -}}
+{{- $pg := required "platform.postgres: the lab's Postgres" $platform.postgres -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: claims
+data:
+  LISTEN_ADDR: ":8080"
+  GATEWAY_URL: {{ .Values.gateway.url | quote }}
+  CHAT_MODEL: {{ .Values.gateway.chatModel | quote }}
+  EMBED_MODEL: {{ .Values.gateway.embedModel | quote }}
+  GATEWAY_TIMEOUT: {{ .Values.gateway.timeout | quote }}
+  WIKI_DIR: /wiki
+  CHUNK_SIZE: {{ .Values.claims.chunkSize | quote }}
+  EMBED_BATCH: {{ .Values.claims.embedBatch | quote }}
+  TOP_K: {{ .Values.claims.topK | quote }}
+  IDLE: {{ .Values.claims.idle | quote }}
+  SHUTDOWN_TIMEOUT: {{ .Values.claims.shutdownTimeout | quote }}
+{{- range $role := list "api" "ingest" "decide" }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ if eq $role "api" }}app{{ else }}{{ $role }}{{ end }}
+spec:
+  replicas: {{ index $.Values.replicas $role }}
+  selector:
+    matchLabels: { app: claims, role: {{ $role }} }
+  template:
+    metadata:
+      labels: { app: claims, role: {{ $role }} }
+      annotations:
+        # A new config rolls the pods.
+        checksum/config: {{ toJson $.Values.claims | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 30
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: claims
+          image: {{ required "images.claims: the service's image" $.Values.images.claims | quote }}
+          args: [{{ $role }}]
+          envFrom:
+            - configMapRef: { name: claims }
+          env:
+            # Postgres, from the lab's secret (libpq's names).
+            {{- range $key := list "PGHOST" "PGPORT" "PGUSER" "PGDATABASE" "PGPASSWORD" }}
+            - name: {{ $key }}
+              valueFrom:
+                secretKeyRef: { name: {{ $pg.secret }}, key: {{ $key }} }
+            {{- end }}
+            - name: GATEWAY_KEY
+              valueFrom:
+                secretKeyRef: { name: {{ $.Values.gateway.secret }}, key: GATEWAY_KEY }
+          ports:
+            - { name: http, containerPort: 8080 }
+          readinessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 2
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          resources:
+            requests: { cpu: 100m, memory: 64Mi }
+            limits: { cpu: 500m, memory: 256Mi }
+          {{- if eq $role "ingest" }}
+          volumeMounts:
+            - { name: wiki, mountPath: /wiki, readOnly: true }
+          {{- end }}
+      {{- if eq $role "ingest" }}
+      volumes:
+        - name: wiki
+          projected:
+            sources:
+              {{- range $.Values.wiki.configMaps }}
+              - configMap: { name: {{ . }} }
+              {{- else }}
+              []
+              {{- end }}
+      {{- end }}
+{{- end }}
+---
+# The entry point: the Service the course's traffic and checks call.
+apiVersion: v1
+kind: Service
+metadata:
+  name: app
+spec:
+  type: ClusterIP
+  selector: { app: claims, role: api }
+  ports:
+    - { name: http, port: 8080, targetPort: http }

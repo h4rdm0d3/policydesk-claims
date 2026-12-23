@@ -1,0 +1,13 @@
+# Placeholder platform values: what the PolicyDesk lab gives the chart, for
+# helm template outside a lab. In a lab, the real ones are at
+# $PLATFORM_VALUES.
+platform:
+  namespace: policydesk
+  entrypoint: { service: app, port: 8080 }
+  postgres:
+    secret: pg
+    host: pg.lab-system.svc.cluster.local
+    port: 5432
+    database: app
+    cpus: 1
+    memory_gb: 4

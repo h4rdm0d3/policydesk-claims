@@ -1,0 +1,7 @@
+# PolicyDesk's claims service: the starter a learner forks. The lab installs
+# it with its platform values (platform.*) as release "solution".
+apiVersion: v2
+name: policydesk-claims
+description: PolicyDesk's claims service, in three roles (api, ingest, decide).
+type: application
+version: 0.1.0

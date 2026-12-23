@@ -1,0 +1,36 @@
+# Your solution's settings. The lab adds platform.* (where Postgres is) when
+# it installs the chart: read it, never set it here.
+
+# The image every role runs (cmd/claims). deploy --from sets it to your
+# build in the lab.
+images:
+  # A placeholder until the starter's image is published.
+  claims: ghcr.io/h4rdm0d3/policydesk-claims:dev
+
+# How many of each role run. ingest runs once at start: one is enough.
+replicas:
+  api: 1
+  ingest: 1
+  decide: 2
+
+# The model gateway: an OpenAI-compatible API metered by tokens. Its key
+# is in the lab's secret named here (key GATEWAY_KEY).
+gateway:
+  url: http://gateway.lab-system:8080/v1
+  secret: gateway
+  chatModel: chat
+  embedModel: embed
+  timeout: 60s
+
+# The brokers' wikis, as the lab provides them: ConfigMaps, one per broker,
+# mounted together at /wiki.
+wiki:
+  configMaps: []
+
+# The service's settings (README.md).
+claims:
+  chunkSize: 800
+  embedBatch: 64
+  topK: 4
+  idle: 500ms
+  shutdownTimeout: 15s
