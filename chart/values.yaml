@@ -23,9 +23,18 @@ gateway:
   timeout: 60s
 
 # The brokers' wikis, as the lab provides them: ConfigMaps, one per broker,
-# mounted together at /wiki.
+# mounted together at /wiki for ingest. Each file's key is its path with
+# "__" for "/" (internal/wiki).
 wiki:
-  configMaps: []
+  configMaps:
+    - wiki-fern-assurance
+    - wiki-harbour-mutual
+    - wiki-keystone-agency
+    - wiki-lantern-insurance
+    - wiki-northgate-cover
+    - wiki-riverside-brokers
+    - wiki-summit-shield
+    - wiki-willow-partners
 
 # The service's settings (README.md).
 claims:
