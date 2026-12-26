@@ -20,7 +20,7 @@ internal/decide/         deciding a claim: retrieve passages, ask the model, rea
 internal/ingest/         cutting and embedding the wiki
 internal/search/         retrieval: embed the query, search the index
 internal/gateway/        the model gateway's API (OpenAI-compatible)
-internal/wiki/           the wiki on disk
+internal/wiki/           the wiki on disk (folders, or ConfigMaps with "__" for "/")
 internal/store/postgres  claims, the queue and the chunks, in SQL
 internal/httpapi/        HTTP
 internal/config/         settings from the environment
