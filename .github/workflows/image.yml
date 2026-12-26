@@ -7,7 +7,8 @@
 #
 # Only in the platform's own starter (h4rdm0d3/policydesk-claims), a push
 # to main also publishes the starter image, the fake model gateway's image
-# and the starter chart that every lab begins with.
+# and the starter chart that every lab begins with, to the trial's own
+# space in rankeddebugging's registry.
 name: image
 
 on:
@@ -18,13 +19,15 @@ on:
 
 permissions:
   contents: read
-  packages: write
 
 env:
   # The Helm the lab runs (the lab base pins it).
   HELM_VERSION: v4.3.3
   # The repository whose pushes to main publish the starter.
   STARTER_REPOSITORY: h4rdm0d3/policydesk-claims
+  # Where it publishes: the trial's own space in rankeddebugging's registry.
+  REGISTRY: registry.rankeddebugging.com
+  SPACE: registry.rankeddebugging.com/courses/policydesk
 
 jobs:
   image:
@@ -69,22 +72,25 @@ jobs:
           docker buildx build --platform linux/amd64 .
           docker buildx build --platform linux/amd64 --build-arg CMD=fakegateway .
 
-      # The platform's starter only, from here on.
-      - if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
-        uses: docker/login-action@v3
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
+      # The platform's starter only, from here on: the course's own space
+      # in rankeddebugging's registry, signed in with the course publish
+      # token. Labs of the trial pull from there with their own credentials.
+      - name: Sign in to rankeddebugging's registry
+        if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
+        env:
+          TRACK_PUBLISH_TOKEN: ${{ secrets.TRACK_PUBLISH_TOKEN }}
+        run: |
+          [ -n "$TRACK_PUBLISH_TOKEN" ] || { echo "::error::TRACK_PUBLISH_TOKEN is not set"; exit 1; }
+          echo "$TRACK_PUBLISH_TOKEN" | docker login "$REGISTRY" --username publisher --password-stdin
+          echo "$TRACK_PUBLISH_TOKEN" | helm registry login "$REGISTRY" --username publisher --password-stdin
       - name: Publish the starter image and the fake gateway's
         if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
         id: image
         run: |
-          owner=${GITHUB_REPOSITORY_OWNER,,}
-          # push NAME CMD: build cmd/CMD as ghcr.io/<owner>/NAME:<commit>,
-          # and write NAME's image@digest to the step's outputs.
+          # push NAME CMD: build cmd/CMD as $SPACE/NAME:<commit>, and write
+          # NAME's image@digest to the step's outputs.
           push() {
-            image="ghcr.io/$owner/$1:${GITHUB_SHA::12}"
+            image="$SPACE/$1:${GITHUB_SHA::12}"
             docker buildx build --platform linux/amd64 -t "$image" --build-arg "CMD=$2" \
               --label "org.opencontainers.image.source=https://github.com/$GITHUB_REPOSITORY" \
               --label "dev.rankeddebugging.language=go" \
@@ -93,25 +99,21 @@ jobs:
             echo "$1=$image@$digest" >>"$GITHUB_OUTPUT"
             echo "### Pushed \`$image@$digest\`" >> "$GITHUB_STEP_SUMMARY"
           }
-          push policydesk-claims claims
-          push policydesk-fakegateway fakegateway
+          push claims claims
+          push fakegateway fakegateway
       - name: Publish the starter chart
         if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
         env:
-          IMAGE: ${{ steps.image.outputs.policydesk-claims }}
-          GH_ACTOR: ${{ github.actor }}
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          IMAGE: ${{ steps.image.outputs.claims }}
         run: |
-          owner=${GITHUB_REPOSITORY_OWNER,,}
           yq -i '.images.claims = strenv(IMAGE)' chart/values.yaml
           version="$(yq '.version' chart/Chart.yaml)-g${GITHUB_SHA::12}"
           helm package chart --version "$version" --destination "$RUNNER_TEMP"
-          echo "$GH_TOKEN" | helm registry login ghcr.io --username "$GH_ACTOR" --password-stdin
-          if ! out=$(helm push "$RUNNER_TEMP/policydesk-claims-$version.tgz" "oci://ghcr.io/$owner/charts" 2>&1); then
+          if ! out=$(helm push "$RUNNER_TEMP/policydesk-claims-$version.tgz" "oci://$SPACE/charts" 2>&1); then
             echo "$out"
             exit 1
           fi
           echo "$out"
           digest=$(echo "$out" | sed -n 's/^Digest: *//p')
           [ -n "$digest" ] || { echo "helm push printed no digest"; exit 1; }
-          echo "### Published \`oci://ghcr.io/$owner/charts/policydesk-claims@$digest\` ($version)" >> "$GITHUB_STEP_SUMMARY"
+          echo "### Published \`oci://$SPACE/charts/policydesk-claims@$digest\` ($version)" >> "$GITHUB_STEP_SUMMARY"

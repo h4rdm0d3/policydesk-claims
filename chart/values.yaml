@@ -5,7 +5,7 @@
 # build in the lab.
 images:
   # A placeholder until the starter's image is published.
-  claims: ghcr.io/h4rdm0d3/policydesk-claims:dev
+  claims: registry.rankeddebugging.com/courses/policydesk/claims:dev
 
 # How many of each role run. ingest runs once at start: one is enough.
 replicas:
