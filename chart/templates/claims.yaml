@@ -15,6 +15,8 @@ data:
   CHAT_MODEL: {{ .Values.gateway.chatModel | quote }}
   EMBED_MODEL: {{ .Values.gateway.embedModel | quote }}
   GATEWAY_TIMEOUT: {{ .Values.gateway.timeout | quote }}
+  POLICIES_URL: {{ .Values.policies.url | quote }}
+  POLICIES_TIMEOUT: {{ .Values.policies.timeout | quote }}
   WIKI_DIR: /wiki
   CHUNK_SIZE: {{ .Values.claims.chunkSize | quote }}
   EMBED_BATCH: {{ .Values.claims.embedBatch | quote }}

@@ -25,6 +25,7 @@ import (
 	"github.com/h4rdm0d3/policydesk-claims/internal/gateway"
 	"github.com/h4rdm0d3/policydesk-claims/internal/httpapi"
 	"github.com/h4rdm0d3/policydesk-claims/internal/ingest"
+	"github.com/h4rdm0d3/policydesk-claims/internal/policies"
 	"github.com/h4rdm0d3/policydesk-claims/internal/search"
 	"github.com/h4rdm0d3/policydesk-claims/internal/store/postgres"
 	"github.com/h4rdm0d3/policydesk-claims/internal/wiki"
@@ -78,10 +79,13 @@ func run(log *slog.Logger) error {
 		return serve(ctx, cfg, httpapi.Health(db.Ping), log)
 	case "decide":
 		w := decide.Worker{
-			Queue:   store,
-			Decider: decide.Decider{Retriever: search.Retriever{Embedder: gw, Index: store}, Model: gw, TopK: cfg.TopK},
-			Idle:    cfg.Idle,
-			Log:     log,
+			Queue: store,
+			Decider: decide.Decider{
+				Policies:  policies.Client{BaseURL: cfg.PoliciesURL, HTTP: &http.Client{Timeout: cfg.PoliciesTimeout}},
+				Retriever: search.Retriever{Embedder: gw, Index: store}, Model: gw, TopK: cfg.TopK,
+			},
+			Idle: cfg.Idle,
+			Log:  log,
 		}
 		go serve(ctx, cfg, httpapi.Health(db.Ping), log)
 		return w.Run(ctx)

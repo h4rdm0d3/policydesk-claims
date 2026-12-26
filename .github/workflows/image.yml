@@ -6,8 +6,8 @@
 # private space on rankeddebugging.
 #
 # Only in the platform's own starter (h4rdm0d3/policydesk-claims), a push
-# to main also publishes the starter image, the fake model gateway's image
-# and the starter chart that every lab begins with, to the trial's own
+# to main also publishes the starter image, the fake model gateway's image,
+# the policy administration system's image and the starter chart that every lab begins with, to the trial's own
 # space in rankeddebugging's registry.
 name: image
 
@@ -71,6 +71,7 @@ jobs:
         run: |
           docker buildx build --platform linux/amd64 .
           docker buildx build --platform linux/amd64 --build-arg CMD=fakegateway .
+          docker buildx build --platform linux/amd64 --build-arg CMD=policyadmin .
 
       # The platform's starter only, from here on: the course's own space
       # in rankeddebugging's registry, signed in with the course publish
@@ -83,7 +84,7 @@ jobs:
           [ -n "$TRACK_PUBLISH_TOKEN" ] || { echo "::error::TRACK_PUBLISH_TOKEN is not set"; exit 1; }
           echo "$TRACK_PUBLISH_TOKEN" | docker login "$REGISTRY" --username publisher --password-stdin
           echo "$TRACK_PUBLISH_TOKEN" | helm registry login "$REGISTRY" --username publisher --password-stdin
-      - name: Publish the starter image and the fake gateway's
+      - name: Publish the starter image, the fake gateway's and the policy system's
         if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
         id: image
         run: |
@@ -101,6 +102,7 @@ jobs:
           }
           push claims claims
           push fakegateway fakegateway
+          push policyadmin policyadmin
       - name: Publish the starter chart
         if: github.repository == env.STARTER_REPOSITORY && github.event_name != 'pull_request'
         env:

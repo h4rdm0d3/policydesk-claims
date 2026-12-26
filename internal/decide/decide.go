@@ -1,11 +1,13 @@
-// Package decide answers claims: it finds the wiki's passages about a
-// claim (a Retriever), asks a language model (a Model) for the decision,
-// and records it. Worker takes pending claims from a Queue one at a time.
+// Package decide answers claims: it looks up the claim's policy
+// (Policies), finds the wiki's passages about it (a Retriever), asks a
+// language model (a Model) for the decision, and records it. Worker takes
+// pending claims from a Queue one at a time.
 package decide
 
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"regexp"
@@ -13,6 +15,7 @@ import (
 	"time"
 
 	"github.com/h4rdm0d3/policydesk-claims/internal/claims"
+	"github.com/h4rdm0d3/policydesk-claims/internal/policies"
 )
 
 // Passage is a piece of the wiki, and the document it's from.
@@ -32,8 +35,15 @@ type Model interface {
 	Complete(ctx context.Context, system, user string) (string, error)
 }
 
+// Policies looks up a policy by its id (policies.ErrNotFound if there's
+// none).
+type Policies interface {
+	Policy(ctx context.Context, id string) (policies.Policy, error)
+}
+
 // Decider decides one claim.
 type Decider struct {
+	Policies  Policies
 	Retriever Retriever
 	Model     Model
 	// TopK is how many passages the model reads.
@@ -48,11 +58,19 @@ Refer when no passage decides it.`
 
 // Decide is the answer to claim c.
 func (d Decider) Decide(ctx context.Context, c claims.Filed) (claims.Answer, error) {
+	p, err := d.Policies.Policy(ctx, c.PolicyID)
+	if errors.Is(err, policies.ErrNotFound) {
+		// A policy the broker has no record of: a person must look.
+		return claims.Answer{Decision: claims.Refer}, nil
+	}
+	if err != nil {
+		return claims.Answer{}, fmt.Errorf("looking up the policy: %w", err)
+	}
 	passages, err := d.Retriever.Retrieve(ctx, c.Description, d.TopK)
 	if err != nil {
 		return claims.Answer{}, fmt.Errorf("retrieving passages: %w", err)
 	}
-	reply, err := d.Model.Complete(ctx, system, prompt(c, passages))
+	reply, err := d.Model.Complete(ctx, system, prompt(c, p, passages))
 	if err != nil {
 		return claims.Answer{}, fmt.Errorf("asking the model: %w", err)
 	}
@@ -78,11 +96,14 @@ func Cite(source, peril string) string {
 	return fmt.Sprintf("%s/%s@%s#%s", m[1], m[2], m[3], peril)
 }
 
-// prompt is the claim and the passages, as the model reads them.
-func prompt(c claims.Filed, passages []Passage) string {
+// prompt is the claim, its policy and the passages, as the model reads
+// them.
+func prompt(c claims.Filed, p policies.Policy, passages []Passage) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "Claim %s\nBroker: %s\nPolicy: %s\nProduct: %s\nPeril: %s\nLoss date: %s\nAmount claimed: €%d\nClaimant: %s\n",
 		c.ID, c.BrokerID, c.PolicyID, c.Product, c.Peril, c.LossDate.Format(time.DateOnly), c.AmountEUR, c.Description)
+	fmt.Fprintf(&b, "Policy term: %s to %s, wording %s\nSum insured: €%d\nVoluntary excess: €%d\n",
+		p.Start.Format(time.DateOnly), p.End.Format(time.DateOnly), p.WordingID, p.Schedule.SumInsuredEUR, p.Schedule.VoluntaryExcessEUR)
 	for _, e := range c.Evidence {
 		fmt.Fprintf(&b, "Evidence (%s, %s, %s): %s\n", e.Kind, e.Author, e.WrittenOn.Format(time.DateOnly), e.Text)
 	}
