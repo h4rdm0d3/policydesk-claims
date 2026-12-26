@@ -20,6 +20,10 @@ type Config struct {
 	GatewayURL, GatewayKey, ChatModel, EmbedModel string
 	// GatewayTimeout bounds one call to the gateway.
 	GatewayTimeout time.Duration
+	// PoliciesURL is the brokers' policy administration system (role
+	// decide); PoliciesTimeout bounds one call to it.
+	PoliciesURL     string
+	PoliciesTimeout time.Duration
 	// WikiDir is where the brokers' wikis are (role ingest).
 	WikiDir string
 	// ChunkSize is a chunk's length in characters; EmbedBatch how many go
@@ -43,6 +47,8 @@ func FromEnv() (Config, error) {
 		ChatModel:       r.str("CHAT_MODEL"),
 		EmbedModel:      r.str("EMBED_MODEL"),
 		GatewayTimeout:  r.duration("GATEWAY_TIMEOUT"),
+		PoliciesURL:     r.str("POLICIES_URL"),
+		PoliciesTimeout: r.duration("POLICIES_TIMEOUT"),
 		WikiDir:         r.str("WIKI_DIR"),
 		ChunkSize:       r.positive("CHUNK_SIZE"),
 		EmbedBatch:      r.positive("EMBED_BATCH"),

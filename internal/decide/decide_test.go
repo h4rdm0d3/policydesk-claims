@@ -7,7 +7,20 @@ import (
 	"testing"
 
 	"github.com/h4rdm0d3/policydesk-claims/internal/claims"
+	"github.com/h4rdm0d3/policydesk-claims/internal/policies"
 )
+
+type fixedPolicies map[string]policies.Policy
+
+func (f fixedPolicies) Policy(_ context.Context, id string) (policies.Policy, error) {
+	p, ok := f[id]
+	if !ok {
+		return policies.Policy{}, policies.ErrNotFound
+	}
+	return p, nil
+}
+
+var lanternP1 = fixedPolicies{"lantern-p1": {ID: "lantern-p1", WordingID: "lantern/home", Schedule: policies.Schedule{VoluntaryExcessEUR: 250}}}
 
 type fixedRetriever []Passage
 
@@ -28,19 +41,29 @@ func (m fixedModel) Complete(_ context.Context, _, user string) (string, error) 
 func TestDecide(t *testing.T) {
 	var seen string
 	d := Decider{
+		Policies:  lanternP1,
 		Retriever: fixedRetriever{{Source: "lantern/home/v2.md", Text: "You pay the first €350."}},
 		Model:     fixedModel{reply: "Sure. {\"decision\": \"approve\", \"payout_eur\": 1650, \"cites\": [\"lantern/home/v2.md\"]}", prompt: &seen},
 		TopK:      3,
 	}
-	c := claims.Filed{ID: "c1", Peril: "escape_of_water", AmountEUR: 2000, Description: "a pipe burst", Evidence: []claims.Evidence{{Kind: "leak_detection_report", Text: "sudden"}}}
+	c := claims.Filed{ID: "c1", PolicyID: "lantern-p1", Peril: "escape_of_water", AmountEUR: 2000, Description: "a pipe burst", Evidence: []claims.Evidence{{Kind: "leak_detection_report", Text: "sudden"}}}
 	a, err := d.Decide(context.Background(), c)
 	if err != nil || a.Decision != claims.Approve || a.PayoutEUR != 1650 || len(a.Cites) != 1 || a.Cites[0] != "lantern/home/v2.md" {
 		t.Fatalf("got %+v, %v", a, err)
 	}
-	for _, want := range []string{"a pipe burst", "€2000", "leak_detection_report", "source: lantern/home/v2.md"} {
+	for _, want := range []string{"a pipe burst", "€2000", "leak_detection_report", "source: lantern/home/v2.md", "wording lantern/home", "Voluntary excess: €250"} {
 		if !strings.Contains(seen, want) {
 			t.Errorf("the prompt lacks %q", want)
 		}
+	}
+}
+
+// A policy the system doesn't have is a refer, without asking the model.
+func TestUnknownPolicy(t *testing.T) {
+	d := Decider{Policies: lanternP1, Retriever: fixedRetriever{}, Model: fixedModel{reply: `{"decision": "approve", "payout_eur": 1}`}}
+	a, err := d.Decide(context.Background(), claims.Filed{ID: "c2", PolicyID: "nobody"})
+	if err != nil || a.Decision != claims.Refer {
+		t.Fatalf("got %+v, %v", a, err)
 	}
 }
 
@@ -88,8 +111,8 @@ func TestWorkerHandsBackFailures(t *testing.T) {
 	var a claims.Answer
 	var failed error
 	ctx, cancel := context.WithCancel(context.Background())
-	q := &oneClaim{c: claims.Filed{ID: "c1"}, stop: cancel, answer: &a, failed: &failed}
-	w := Worker{Queue: q, Decider: Decider{Retriever: fixedRetriever{}, Model: brokenModel{}, TopK: 1}, Idle: 1, Log: discard()}
+	q := &oneClaim{c: claims.Filed{ID: "c1", PolicyID: "lantern-p1"}, stop: cancel, answer: &a, failed: &failed}
+	w := Worker{Queue: q, Decider: Decider{Policies: lanternP1, Retriever: fixedRetriever{}, Model: brokenModel{}, TopK: 1}, Idle: 1, Log: discard()}
 	w.Run(ctx)
 	if failed == nil {
 		t.Fatal("the failure wasn't handed back")

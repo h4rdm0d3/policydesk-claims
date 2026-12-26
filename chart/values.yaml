@@ -22,6 +22,12 @@ gateway:
   embedModel: embed
   timeout: 60s
 
+# The brokers' policy administration system: each policy's term, wording
+# and schedule, by its id (docs/api.md).
+policies:
+  url: http://policies.lab-system:8081
+  timeout: 5s
+
 # The brokers' wikis, as the lab provides them: ConfigMaps, one per broker,
 # mounted together at /wiki for ingest. Each file's key is its path with
 # "__" for "/" (internal/wiki).

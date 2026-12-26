@@ -34,3 +34,26 @@ or `202` (pending), then `200` with the answer from `GET /claims/{id}`; until th
 - `decision`: `approve`, `deny`, or `refer` (no clause decides it: a person must).
 - `payout_eur`: what's paid, after limits, the schedule's sum insured and the excess; 0 unless approved.
 - `cites`: the clauses that decide it, as `wording@version#part` (`broker/product@version#peril`, `#excess`, `#<peril>/excess`, `#exclusions`, `#unoccupied`, `#<peril>/waiting`) and `policy:<id>#schedule` or `#term`.
+
+## The policy system
+
+A claim names its policy, but not what the policy says. The brokers' policy administration system does, in the lab at `http://policies.lab-system:8081` (the chart's `policies.url`):
+
+`GET /policies/{id}` answers `200` with the policy, or `404` if there's none:
+
+```json
+{"id": "harbour-mutual-p00002", "broker_id": "harbour-mutual", "wording_id": "harbour-mutual/motor",
+ "start": "2022-09-20T00:00:00Z", "end": "2023-09-20T00:00:00Z",
+ "schedule": {"sum_insured_eur": 35000, "voluntary_excess_eur": 500}}
+```
+
+| Field | Meaning |
+|---|---|
+| `wording_id` | the product's wording in the broker's wiki; which version applies depends on the dates |
+| `start`, `end` | the policy's term |
+| `schedule.sum_insured_eur` | what it insures, where the schedule says |
+| `schedule.voluntary_excess_eur` | excess the holder chose, on top of the wording's |
+
+## Trying changes before you deploy
+
+`testdata/claims_dev.jsonl` holds claims as brokers send them, each with its right answer in `gold` (`decision`, `reason`, `payout_eur`, `cites`). They aren't the claims a check sends, so use them to see whether a change helps before you deploy it. `testdata/policies.jsonl.gz` holds every policy, and `go run ./cmd/policyadmin -data testdata/policies.jsonl.gz -addr :8082` serves them locally.
