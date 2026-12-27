@@ -1,6 +1,6 @@
 # The claims service: one static binary, run as api, ingest or decide.
-# CMD picks the command to build: claims (the default), fakegateway or
-# policyadmin.
+# CMD picks the command to build: claims (the default), fakegateway,
+# policyadmin or wikifeed.
 FROM golang:1.25 AS build
 ARG CMD=claims
 WORKDIR /src

@@ -16,6 +16,7 @@ The API's contract is [`docs/api.md`](docs/api.md).
 cmd/claims/              main: reads the config, wires the parts, runs a role
 cmd/fakegateway/         a stand-in for the model gateway, for running without a GPU
 cmd/policyadmin/         the brokers' policy administration system, as the lab runs it
+cmd/wikifeed/            the brokers' wiki change feed, as the lab will run it (coming)
 internal/claims/         claims as brokers send them, their answers, taking them in
 internal/decide/         deciding a claim: retrieve passages, ask the model, read its answer
 internal/ingest/         cutting and embedding the wiki
